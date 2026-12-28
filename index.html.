@@ -1,1 +1,810 @@
 
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Naipe — Truco Paulista</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg-dark: #071936;
+      --bg-card: #0e2a5c;
+      --bg-ticket: #f3e4b2;
+      --bg-ticket-dark: #e6d08a;
+      --gold: #f5b935;
+      --gold-dark: #c98f14;
+      --green: #18a558;
+      --red: #d9383a;
+      --text-light: #ffffff;
+      --text-dark: #102542;
+      --felt: #0d5c3a;
+      --felt-border: #1d3557;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: linear-gradient(180deg, #06152d 0%, #0d2a5a 100%); color: var(--text-light); min-height: 100vh; overflow-x: hidden; }
+
+    /* HEADER */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; background: rgba(5, 16, 36, 0.85);
+      border-bottom: 1px solid rgba(255,255,255,0.1); position: sticky; top: 0; z-index: 20;
+    }
+    .brand { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px; }
+    .brand span { color: var(--gold); }
+    .wallet {
+      display: flex; align-items: center; gap: 8px;
+      background: #103269; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(245,185,53,0.4);
+      font-weight: 700; font-size: 0.9rem;
+    }
+    .wallet .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); display: inline-block; }
+
+    /* CONTAINER */
+    .container { max-width: 960px; margin: 0 auto; padding: 14px; }
+
+    /* ONLINE BADGE & TABS */
+    .online-pill {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem;
+      background: rgba(24,165,88,0.18); color: #6ff0a6; border: 1px solid rgba(24,165,88,0.35);
+      padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 8px 16px; border-radius: 999px; border: none; font-weight: 700; font-size: 0.88rem;
+      background: #12336b; color: #c7d9f8; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--gold); color: #1a1200; }
+
+    /* MULTIPLAYER BAR */
+    .mp-box {
+      background: rgba(14, 42, 92, 0.9); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px; padding: 12px; margin-bottom: 16px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    }
+    .mp-box input {
+      background: #071936; border: 1px solid rgba(255,255,255,0.2); color: #fff;
+      padding: 8px 10px; border-radius: 8px; font-size: 0.9rem; width: 150px; text-transform: uppercase;
+    }
+    .btn {
+      padding: 8px 14px; border-radius: 8px; border: none; font-weight: 700; cursor: pointer;
+      font-size: 0.88rem; transition: transform 0.08s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-gold { background: var(--gold); color: #1a1200; }
+    .btn-green { background: var(--green); color: #fff; }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-blue { background: #1f5bbf; color: #fff; }
+    .btn-outline { background: transparent; border: 1px solid rgba(255,255,255,0.3); color: #fff; }
+
+    /* LOBBY TICKETS */
+    .tickets-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px;
+    }
+    .ticket {
+      background: linear-gradient(180deg, var(--bg-ticket) 0%, var(--bg-ticket-dark) 100%);
+      color: var(--text-dark); border-radius: 12px; padding: 14px 12px; text-align: center;
+      border: 2px dashed rgba(16,37,66,0.28); cursor: pointer; position: relative;
+      box-shadow: 0 6px 14px rgba(0,0,0,0.28);
+    }
+    .ticket .mode-tag {
+      position: absolute; top: 8px; right: 8px; background: #102542; color: var(--gold);
+      font-size: 0.65rem; font-weight: 800; padding: 2px 6px; border-radius: 6px;
+    }
+    .ticket .entry-label { font-size: 0.72rem; font-weight: 700; opacity: 0.75; margin-top: 8px; }
+    .ticket .entry-val { font-size: 1.4rem; font-weight: 900; margin: 2px 0 8px; }
+    .ticket .prize {
+      background: var(--gold); color: #1a1200; font-weight: 800; font-size: 0.85rem;
+      padding: 4px 10px; border-radius: 999px; display: inline-block; margin-bottom: 6px;
+    }
+    .ticket .players { font-size: 0.75rem; font-weight: 700; opacity: 0.8; }
+
+    /* GAME TABLE */
+    .hidden { display: none !important; }
+    .table-wrap {
+      background: radial-gradient(circle at center, #147a4e 0%, #09452b 100%);
+      border: 6px solid #162e54; border-radius: 20px; padding: 12px;
+      min-height: 76vh; display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45); position: relative;
+    }
+    .table-header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+      background: rgba(0,0,0,0.28); padding: 8px 12px; border-radius: 12px; font-size: 0.85rem;
+    }
+    .scoreboard { display: flex; gap: 12px; font-weight: 800; }
+    .score-us { color: #6ff0a6; }
+    .score-them { color: #ff8a8a; }
+
+    .turn-banner {
+      text-align: center; font-weight: 800; font-size: 0.9rem; margin: 6px 0;
+      padding: 5px 12px; border-radius: 999px; background: rgba(245,185,53,0.2);
+      border: 1px solid rgba(245,185,53,0.45); color: var(--gold); align-self: center;
+    }
+
+    .seats-row { display: flex; justify-content: space-around; align-items: center; gap: 8px; margin: 6px 0; }
+    .seat {
+      background: rgba(0,0,0,0.32); padding: 6px 10px; border-radius: 10px; font-size: 0.78rem;
+      text-align: center; border: 2px solid transparent; min-width: 90px;
+    }
+    .seat.active-turn { border-color: var(--gold); box-shadow: 0 0 10px rgba(245,185,53,0.6); }
+    .seat .name { font-weight: 800; }
+    .seat .status { font-size: 0.7rem; opacity: 0.85; }
+
+    .center-arena {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 10px; padding: 10px 0; min-height: 180px;
+    }
+    .vira-area { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 700; }
+    .played-cards { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; min-height: 92px; }
+    .trick-badges { display: flex; gap: 8px; font-size: 0.78rem; font-weight: 700; }
+    .trick-dot { width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,0.2); display: inline-block; }
+    .trick-dot.win-us { background: var(--green); }
+    .trick-dot.win-them { background: var(--red); }
+    .trick-dot.draw { background: var(--gold); }
+
+    /* CARDS */
+    .card {
+      width: 62px; height: 90px; background: #fff; color: #111; border-radius: 8px;
+      display: flex; flex-direction: column; justify-content: space-between; padding: 6px;
+      font-weight: 900; box-shadow: 0 4px 10px rgba(0,0,0,0.35); position: relative;
+      user-select: none; border: 2px solid #e2e8f0;
+    }
+    .card.red { color: #d62828; }
+    .card.manilha { border: 2px solid var(--gold); box-shadow: 0 0 12px rgba(245,185,53,0.9); }
+    .card.small { width: 46px; height: 66px; padding: 4px; font-size: 0.8rem; }
+    .card .rank { font-size: 1rem; line-height: 1; }
+    .card .suit { font-size: 1.4rem; text-align: center; line-height: 1; }
+    .card .played-by {
+      position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%);
+      font-size: 0.65rem; color: #fff; white-space: nowrap; background: rgba(0,0,0,0.55);
+      padding: 1px 5px; border-radius: 4px;
+    }
+
+    .hand-area { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .hand-cards { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .hand-cards .card { cursor: pointer; transition: transform 0.12s ease; }
+    .hand-cards .card:hover { transform: translateY(-8px); }
+    .hand-cards .card.disabled { opacity: 0.55; cursor: not-allowed; }
+    .actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+    /* TORNEIO */
+    .bracket { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+    .match-card {
+      background: #0e2a5c; border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 12px;
+    }
+    .match-card h4 { font-size: 0.85rem; color: var(--gold); margin-bottom: 8px; }
+    .match-row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 0.88rem; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .match-row:last-child { border-bottom: none; }
+
+    /* LOG / TOAST */
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: rgba(5,16,36,0.95); color: #fff; padding: 10px 18px; border-radius: 999px;
+      border: 1px solid var(--gold); font-size: 0.85rem; font-weight: 700; z-index: 50;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">♠ <span>Naipe</span> Truco Paulista</div>
+    <div class="wallet"><span class="dot"></span> <span id="fichasDisplay">500</span> fichas</div>
+  </header>
+
+  <main class="container">
+    <!-- LOBBY -->
+    <section id="lobbyView">
+      <div class="online-pill">● Online com amigos (PeerJS) • Regra: Quem mata puxa a próxima</div>
+
+      <div class="mp-box">
+        <div>
+          <strong style="font-size:0.9rem;">Sala com Amigos:</strong>
+          <span id="roomStatus" style="font-size:0.8rem; color:#9ec5fe; margin-left:6px;">Modo offline/robô até criar ou entrar</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button class="btn btn-gold" onclick="criarSalaOnline()">Criar Sala</button>
+          <input id="joinCodeInput" type="text" placeholder="CÓDIGO DA SALA" />
+          <button class="btn btn-blue" onclick="entrarSalaOnline()">Entrar</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="filtrarLobby('todos', this)">Todos</button>
+        <button class="tab-btn" onclick="filtrarLobby('1x1', this)">1x1 (Mano a Mano)</button>
+        <button class="tab-btn" onclick="filtrarLobby('2x2', this)">2x2 (Duplas)</button>
+        <button class="tab-btn" onclick="filtrarLobby('torneio', this)">Torneio</button>
+      </div>
+
+      <div id="ticketsContainer" class="tickets-grid"></div>
+
+      <div id="tournamentView" class="hidden" style="margin-top:16px;">
+        <h3 style="margin-bottom:8px;">Chave do Torneio (8 Jogadores / Duplas — Fichas)</h3>
+        <div class="bracket" id="bracketContainer"></div>
+      </div>
+    </section>
+
+    <!-- MESA DE JOGO -->
+    <section id="gameView" class="hidden">
+      <div class="table-wrap">
+        <div class="table-header">
+          <div class="scoreboard">
+            <span class="score-us">NÓS: <span id="scoreUs">0</span></span>
+            <span class="score-them">ELES: <span id="scoreThem">0</span></span>
+            <span style="color:var(--gold);">Vale: <span id="handValue">1</span></span>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span id="roomCodeBadge" style="font-size:0.75rem; background:#102542; padding:4px 8px; border-radius:6px;"></span>
+            <button class="btn btn-outline" onclick="voltarLobby()">Sair</button>
+          </div>
+        </div>
+
+        <div id="turnBanner" class="turn-banner">Preparando mesa...</div>
+
+        <!-- Assentos superiores (adversário / parceiro) -->
+        <div class="seats-row" id="topSeats"></div>
+
+        <!-- Centro: Vira + Cartas jogadas + Placar das vazadas -->
+        <div class="center-arena">
+          <div class="vira-area">
+            <span>VIRA:</span>
+            <div id="viraCard"></div>
+            <span id="manilhaLabel" style="color:var(--gold);"></span>
+          </div>
+          <div class="played-cards" id="playedCards"></div>
+          <div class="trick-badges" id="trickBadges">
+            Vazadas:
+            <span class="trick-dot" id="td0"></span>
+            <span class="trick-dot" id="td1"></span>
+            <span class="trick-dot" id="td2"></span>
+          </div>
+        </div>
+
+        <!-- Mão do jogador -->
+        <div class="hand-area">
+          <div id="myHand" class="hand-cards"></div>
+          <div class="actions-row">
+            <button class="btn btn-gold" id="btnTruco" onclick="pedirTruco()">TRUCO!</button>
+            <button class="btn btn-green hidden" id="btnAcceptTruco" onclick="responderTruco(true)">ACEITAR</button>
+            <button class="btn btn-red hidden" id="btnFoldTruco" onclick="responderTruco(false)">CORRER</button>
+            <button class="btn btn-blue" onclick="novaMaoManual()">Nova Mão</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    // =========================================================================
+    // BARALHO E REGRAS DO TRUCO PAULISTA
+    // =========================================================================
+    const NAIPES = ['♦', '♠', '♥', '♣']; // Ouros < Espadas < Copas < Paus
+    const VALORES_BASE = ['4', '5', '6', '7', 'Q', 'J', 'K', 'A', '2', '3'];
+
+    function criarBaralho() {
+      const deck = [];
+      for (const n of NAIPES) {
+        for (const v of VALORES_BASE) {
+          deck.push({ rank: v, suit: n, id: `${v}${n}` });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function rankManilha(viraRank) {
+      const idx = VALORES_BASE.indexOf(viraRank);
+      return VALORES_BASE[(idx + 1) % VALORES_BASE.length];
+    }
+
+    function forcaCarta(carta, manilhaRank) {
+      if (carta.rank === manilhaRank) {
+        return 100 + NAIPES.indexOf(carta.suit); // 100=Ouros, 101=Espadas, 102=Copas, 103=Paus
+      }
+      return VALORES_BASE.indexOf(carta.rank);
+    }
+
+    // =========================================================================
+    // ESTADO DO JOGO E LOBBY
+    // =========================================================================
+    const TICKETS = [
+      { id: 't1', modo: '1x1', entrada: 0, premio: 'Treino', label: '1x1 Livre' },
+      { id: 't2', modo: '1x1', entrada: 25, premio: '50 fichas', label: '1x1 Clássico' },
+      { id: 't3', modo: '2x2', entrada: 0, premio: 'Treino', label: '2x2 Livre' },
+      { id: 't4', modo: '2x2', entrada: 50, premio: '200 fichas', label: '2x2 Duplas' },
+      { id: 't5', modo: 'torneio', entrada: 50, premio: '400 fichas', label: 'Copa Naipe 8x' },
+      { id: 't6', modo: 'torneio', entrada: 100, premio: '800 fichas', label: 'Torneio Ouro' }
+    ];
+
+    let fichas = 500;
+    let peer = null;
+    let conexoes = [];
+    let hostConn = null;
+    let isHost = true;
+    let meuSeat = 0;
+    let codigoSalaAtual = '';
+
+    const estado = {
+      modo: '1x1', // '1x1' ou '2x2'
+      jogadores: [], // { seat, nome, time (0=Nós, 1=Eles), isBot, mao: [] }
+      vira: null,
+      manilha: '',
+      mesa: [], // { seat, carta }
+      turnoAtual: 0,
+      liderVazada: 0,
+      quemDeu: 0,
+      vencedoresVazadas: [], // 0=Nós, 1=Eles, -1=Empate
+      placar: [0, 0],
+      valorMao: 1,
+      trucoPendente: null, // { porTime, novoValor }
+      resolvendoVazada: false,
+      mensagem: ''
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    // =========================================================================
+    // RENDER LOBBY & TORNEIO
+    // =========================================================================
+    function renderTickets(filtro = 'todos') {
+      const c = document.getElementById('ticketsContainer');
+      const tv = document.getElementById('tournamentView');
+      c.innerHTML = '';
+
+      if (filtro === 'torneio') {
+        tv.classList.remove('hidden');
+        renderTorneio();
+      } else {
+        tv.classList.add('hidden');
+      }
+
+      const lista = filtro === 'todos' ? TICKETS : TICKETS.filter(t => t.modo === filtro);
+      lista.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'ticket';
+        div.innerHTML = `
+          <span class="mode-tag">${t.modo.toUpperCase()}</span>
+          <div class="entry-label">${t.label}</div>
+          <div class="entry-val">${t.entrada === 0 ? 'GRÁTIS' : t.entrada + ' f.'}</div>
+          <div class="prize">Prêmio: ${t.premio}</div>
+          <div class="players">${t.modo === '1x1' ? '2 lugares' : t.modo === '2x2' ? '4 lugares' : 'Chave 8x'}</div>
+        `;
+        div.onclick = () => {
+          if (t.modo === 'torneio') {
+            filtrarLobby('torneio', document.querySelectorAll('.tab-btn')[3]);
+            showToast('Chave do torneio aberta! Clique em Iniciar Partida.');
+          } else {
+            iniciarMesa(t.modo);
+          }
+        };
+        c.appendChild(div);
+      });
+    }
+
+    function filtrarLobby(filtro, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderTickets(filtro);
+    }
+
+    function renderTorneio() {
+      const b = document.getElementById('bracketContainer');
+      b.innerHTML = `
+        <div class="match-card">
+          <h4>Quartas — Chave A</h4>
+          <div class="match-row"><span>Você (Naipe)</span><strong>vs Bot 1</strong></div>
+          <div class="match-row"><span>Amigo 1</span><strong>vs Bot 2</strong></div>
+          <button class="btn btn-gold" style="width:100%; margin-top:8px;" onclick="iniciarMesa('1x1')">Jogar Minha Partida</button>
+        </div>
+        <div class="match-card">
+          <h4>Quartas — Chave B</h4>
+          <div class="match-row"><span>Amigo 2</span><strong>vs Bot 3</strong></div>
+          <div class="match-row"><span>Parceiro</span><strong>vs Bot 4</strong></div>
+          <button class="btn btn-blue" style="width:100%; margin-top:8px;" onclick="iniciarMesa('2x2')">Treinar em Dupla (2x2)</button>
+        </div>
+        <div class="match-card">
+          <h4>Final</h4>
+          <div class="match-row"><span>Vencedor Chave A</span><span>—</span></div>
+          <div class="match-row"><span>Vencedor Chave B</span><span>—</span></div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // MOTOR DO JOGO (COM REGRA: QUEM MATOU PUXA A PRÓXIMA)
+    // =========================================================================
+    function iniciarMesa(modo) {
+      isHost = true;
+      meuSeat = 0;
+      estado.modo = modo;
+      estado.placar = [0, 0];
+      estado.quemDeu = 0;
+
+      if (modo === '1x1') {
+        estado.jogadores = [
+          { seat: 0, nome: 'Você', time: 0, isBot: false, mao: [] },
+          { seat: 1, nome: 'Adversário', time: 1, isBot: true, mao: [] }
+        ];
+      } else {
+        estado.jogadores = [
+          { seat: 0, nome: 'Você', time: 0, isBot: false, mao: [] },
+          { seat: 1, nome: 'Adv. Direita', time: 1, isBot: true, mao: [] },
+          { seat: 2, nome: 'Parceiro', time: 0, isBot: true, mao: [] },
+          { seat: 3, nome: 'Adv. Esquerda', time: 1, isBot: true, mao: [] }
+        ];
+      }
+
+      document.getElementById('lobbyView').classList.add('hidden');
+      document.getElementById('gameView').classList.remove('hidden');
+      document.getElementById('roomCodeBadge').textContent = codigoSalaAtual ? `SALA: ${codigoSalaAtual}` : 'OFFLINE / ROBÔ';
+      iniciarMao();
+    }
+
+    function iniciarMao() {
+      const deck = criarBaralho();
+      estado.vira = deck.pop();
+      estado.manilha = rankManilha(estado.vira.rank);
+      estado.mesa = [];
+      estado.vencedoresVazadas = [];
+      estado.valorMao = 1;
+      estado.trucoPendente = null;
+      estado.resolvendoVazada = false;
+
+      estado.jogadores.forEach(j => {
+        j.mao = [deck.pop(), deck.pop(), deck.pop()];
+      });
+
+      // Na 1ª vazada, começa o próximo à direita de quem deu as cartas
+      estado.liderVazada = (estado.quemDeu + 1) % estado.jogadores.length;
+      estado.turnoAtual = estado.liderVazada;
+      estado.mensagem = `Nova mão! Vira: ${estado.vira.rank}${estado.vira.suit} (Manilha: ${estado.manilha})`;
+      atualizarEReplicar();
+      agendarBotSeNecessario();
+    }
+
+    function novaMaoManual() {
+      if (!isHost) return;
+      estado.quemDeu = (estado.quemDeu + 1) % estado.jogadores.length;
+      iniciarMao();
+    }
+
+    function jogarCarta(seat, cardId) {
+      if (!isHost) {
+        if (hostConn && hostConn.open) {
+          hostConn.send({ tipo: 'JOGAR', seat: meuSeat, cardId });
+        }
+        return;
+      }
+
+      if (estado.resolvendoVazada || estado.trucoPendente) return;
+      if (seat !== estado.turnoAtual) {
+        showToast('Aguarde a sua vez!');
+        return;
+      }
+
+      const jog = estado.jogadores[seat];
+      const idx = jog.mao.findIndex(c => c.id === cardId);
+      if (idx === -1) return;
+
+      const [carta] = jog.mao.splice(idx, 1);
+      estado.mesa.push({ seat, carta });
+
+      if (estado.mesa.length === estado.jogadores.length) {
+        resolverVazada();
+      } else {
+        // Avança para o próximo jogador da roda
+        estado.turnoAtual = (estado.turnoAtual + 1) % estado.jogadores.length;
+        atualizarEReplicar();
+        agendarBotSeNecessario();
+      }
+    }
+
+    function resolverVazada() {
+      estado.resolvendoVazada = true;
+
+      let maiorForca = -1;
+      let ganhadores = [];
+
+      for (const item of estado.mesa) {
+        const f = forcaCarta(item.carta, estado.manilha);
+        if (f > maiorForca) {
+          maiorForca = f;
+          ganhadores = [item];
+        } else if (f === maiorForca) {
+          ganhadores.push(item);
+        }
+      }
+
+      let seatVencedor;
+      let timeVencedor;
+
+      if (ganhadores.length === 1) {
+        seatVencedor = ganhadores[0].seat;
+        timeVencedor = estado.jogadores[seatVencedor].time;
+        estado.mensagem = `${estado.jogadores[seatVencedor].nome} matou a vazada e puxa a próxima!`;
+      } else {
+        // Empate (cangou) -> quem começou a vazada mantém a liderança
+        seatVencedor = estado.liderVazada;
+        timeVencedor = -1;
+        estado.mensagem = `Vazada empatou (cangou)! ${estado.jogadores[seatVencedor].nome} puxa a próxima.`;
+      }
+
+      estado.vencedoresVazadas.push(timeVencedor);
+      atualizarEReplicar();
+
+      setTimeout(() => {
+        estado.mesa = [];
+        estado.resolvendoVazada = false;
+
+        // Verifica se alguém já ganhou a mão (melhor de 3)
+        const vUs = estado.vencedoresVazadas.filter(t => t === 0).length;
+        const vThem = estado.vencedoresVazadas.filter(t => t === 1).length;
+        const temEmpate = estado.vencedoresVazadas.includes(-1);
+
+        let vencedorMao = null;
+        if (vUs === 2) vencedorMao = 0;
+        else if (vThem === 2) vencedorMao = 1;
+        else if (estado.vencedoresVazadas.length === 2 && temEmpate) {
+          if (vUs > vThem) vencedorMao = 0;
+          else if (vThem > vUs) vencedorMao = 1;
+        } else if (estado.vencedoresVazadas.length === 3) {
+          if (vUs > vThem) vencedorMao = 0;
+          else if (vThem > vUs) vencedorMao = 1;
+          else {
+            const primeiro = estado.vencedoresVazadas.find(t => t !== -1);
+            vencedorMao = primeiro !== undefined ? primeiro : 0;
+          }
+        }
+
+        if (vencedorMao !== null) {
+          estado.placar[vencedorMao] += estado.valorMao;
+          showToast(vencedorMao === 0 ? `NÓS ganhamos +${estado.valorMao} ponto(s)!` : `ELES ganharam +${estado.valorMao} ponto(s)!`);
+          if (estado.placar[0] >= 12 || estado.placar[1] >= 12) {
+            const ganho = estado.placar[0] >= 12;
+            showToast(ganho ? 'FIM DE JOGO: VITÓRIA! (+50 fichas)' : 'FIM DE JOGO: DERROTA.');
+            if (ganho) { fichas += 50; document.getElementById('fichasDisplay').textContent = fichas; }
+            estado.placar = [0, 0];
+          }
+          estado.quemDeu = (estado.quemDeu + 1) % estado.jogadores.length;
+          iniciarMao();
+        } else {
+          // REGRA CORRIGIDA: QUEM MATOU PUXA A PRÓXIMA VAZADA
+          estado.liderVazada = seatVencedor;
+          estado.turnoAtual = seatVencedor;
+          atualizarEReplicar();
+          agendarBotSeNecessario();
+        }
+      }, 1100);
+    }
+
+    function agendarBotSeNecessario() {
+      if (!isHost || estado.resolvendoVazada || estado.trucoPendente) return;
+      const atual = estado.jogadores[estado.turnoAtual];
+      if (!atual || !atual.isBot || atual.mao.length === 0) return;
+
+      clearTimeout(window._botTimer);
+      window._botTimer = setTimeout(() => {
+        if (estado.turnoAtual !== atual.seat || estado.resolvendoVazada) return;
+        const cartaEscolhida = atual.mao[0];
+        jogarCarta(atual.seat, cartaEscolhida.id);
+      }, 750);
+    }
+
+    function pedirTruco() {
+      if (!isHost) {
+        if (hostConn && hostConn.open) hostConn.send({ tipo: 'TRUCO', seat: meuSeat });
+        return;
+      }
+      if (estado.trucoPendente) return;
+      const prox = estado.valorMao === 1 ? 3 : estado.valorMao === 3 ? 6 : estado.valorMao === 6 ? 9 : 12;
+      estado.trucoPendente = { porTime: 0, novoValor: prox };
+      estado.mensagem = `Pedido de ${prox === 3 ? 'TRUCO' : prox}!`;
+      atualizarEReplicar();
+
+      // Resposta automática do robô após 1s
+      setTimeout(() => {
+        if (estado.trucoPendente && estado.trucoPendente.porTime === 0) {
+          responderTruco(true);
+        }
+      }, 1000);
+    }
+
+    function responderTruco(aceitou) {
+      if (!estado.trucoPendente) return;
+      if (aceitou) {
+        estado.valorMao = estado.trucoPendente.novoValor;
+        estado.mensagem = `Aceito! Mão agora vale ${estado.valorMao}.`;
+        estado.trucoPendente = null;
+      } else {
+        const vencedor = estado.trucoPendente.porTime;
+        estado.placar[vencedor] += estado.valorMao;
+        estado.trucoPendente = null;
+        estado.quemDeu = (estado.quemDeu + 1) % estado.jogadores.length;
+        iniciarMao();
+        return;
+      }
+      atualizarEReplicar();
+      agendarBotSeNecessario();
+    }
+
+    // =========================================================================
+    // RENDER DA MESA
+    // =========================================================================
+    function htmlCarta(carta, extraClass = '', onClick = null) {
+      const isRed = carta.suit === '♥' || carta.suit === '♦';
+      const isManilha = carta.rank === estado.manilha;
+      return `
+        <div class="card ${isRed ? 'red' : ''} ${isManilha ? 'manilha' : ''} ${extraClass}"
+             ${onClick ? `onclick="${onClick}"` : ''}>
+          <div class="rank">${carta.rank}</div>
+          <div class="suit">${carta.suit}</div>
+        </div>
+      `;
+    }
+
+    function renderMesa() {
+      document.getElementById('scoreUs').textContent = estado.placar[0];
+      document.getElementById('scoreThem').textContent = estado.placar[1];
+      document.getElementById('handValue').textContent = estado.valorMao;
+
+      const jogAtual = estado.jogadores[estado.turnoAtual];
+      document.getElementById('turnBanner').textContent = estado.mensagem || (jogAtual ? `Vez de: ${jogAtual.nome}` : '');
+
+      // Vira
+      document.getElementById('viraCard').innerHTML = estado.vira ? htmlCarta(estado.vira, 'small') : '';
+      document.getElementById('manilhaLabel').textContent = estado.manilha ? `(Manilha: ${estado.manilha})` : '';
+
+      // Assentos superiores
+      const top = document.getElementById('topSeats');
+      top.innerHTML = '';
+      estado.jogadores.forEach(j => {
+        if (j.seat === meuSeat) return;
+        const div = document.createElement('div');
+        div.className = `seat ${j.seat === estado.turnoAtual ? 'active-turn' : ''}`;
+        div.innerHTML = `
+          <div class="name">${j.nome}</div>
+          <div class="status">${j.isBot ? 'Robô' : 'Amigo'} • ${j.mao.length} cartas</div>
+        `;
+        top.appendChild(div);
+      });
+
+      // Cartas na mesa
+      const pc = document.getElementById('playedCards');
+      pc.innerHTML = estado.mesa.map(m => {
+        const nome = estado.jogadores[m.seat] ? estado.jogadores[m.seat].nome : '';
+        return `
+          <div style="position:relative; margin-bottom:14px;">
+            ${htmlCarta(m.carta)}
+            <div class="played-by">${nome}</div>
+          </div>
+        `;
+      }).join('');
+
+      // Vazadas (dots)
+      for (let i = 0; i < 3; i++) {
+        const dot = document.getElementById(`td${i}`);
+        dot.className = 'trick-dot';
+        const v = estado.vencedoresVazadas[i];
+        if (v === 0) dot.classList.add('win-us');
+        else if (v === 1) dot.classList.add('win-them');
+        else if (v === -1) dot.classList.add('draw');
+      }
+
+      // Minha mão
+      const eu = estado.jogadores[meuSeat];
+      const mh = document.getElementById('myHand');
+      if (eu) {
+        const minhaVez = estado.turnoAtual === meuSeat && !estado.resolvendoVazada && !estado.trucoPendente;
+        mh.innerHTML = eu.mao.map(c =>
+          htmlCarta(c, minhaVez ? '' : 'disabled', `jogarCarta(${meuSeat}, '${c.id}')`)
+        ).join('');
+      }
+
+      // Botões Truco
+      const showResp = !!estado.trucoPendente && estado.trucoPendente.porTime !== (eu ? eu.time : 0);
+      document.getElementById('btnAcceptTruco').classList.toggle('hidden', !showResp);
+      document.getElementById('btnFoldTruco').classList.toggle('hidden', !showResp);
+    }
+
+    function voltarLobby() {
+      document.getElementById('gameView').classList.add('hidden');
+      document.getElementById('lobbyView').classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // MULTIPLAYER ONLINE COM AMIGOS (PEERJS — GRATUITO)
+    // =========================================================================
+    function gerarCodigo() {
+      return 'NP' + Math.floor(1000 + Math.random() * 9000);
+    }
+
+    function criarSalaOnline() {
+      const codigo = gerarCodigo();
+      codigoSalaAtual = codigo;
+      isHost = true;
+      meuSeat = 0;
+
+      if (peer) peer.destroy();
+      peer = new Peer(codigo);
+
+      peer.on('open', (id) => {
+        document.getElementById('roomStatus').textContent = `Sala criada: ${id} (envie aos amigos)`;
+        document.getElementById('joinCodeInput').value = id;
+        showToast(`Sala ${id} criada! Agora escolha 1x1 ou 2x2.`);
+      });
+
+      peer.on('connection', (conn) => {
+        conexoes.push(conn);
+        const livre = estado.jogadores.find(j => j.isBot && j.seat !== 0);
+        const seatAtribuido = livre ? livre.seat : null;
+        if (livre) {
+          livre.isBot = false;
+          livre.nome = `Amigo ${seatAtribuido}`;
+        }
+
+        conn.on('data', (msg) => {
+          if (msg.tipo === 'JOGAR') jogarCarta(msg.seat, msg.cardId);
+          if (msg.tipo === 'TRUCO') pedirTruco();
+        });
+
+        conn.on('open', () => {
+          conn.send({ tipo: 'INIT', seat: seatAtribuido, estado });
+          atualizarEReplicar();
+        });
+      });
+
+      peer.on('error', () => showToast('Erro ao criar sala. Tente novamente.'));
+    }
+
+    function entrarSalaOnline() {
+      const codigo = document.getElementById('joinCodeInput').value.trim().toUpperCase();
+      if (!codigo) return showToast('Digite o código da sala!');
+
+      isHost = false;
+      codigoSalaAtual = codigo;
+      if (peer) peer.destroy();
+      peer = new Peer();
+
+      peer.on('open', () => {
+        hostConn = peer.connect(codigo);
+        hostConn.on('data', (msg) => {
+          if (msg.tipo === 'INIT') {
+            meuSeat = msg.seat !== null ? msg.seat : 1;
+            Object.assign(estado, msg.estado);
+            document.getElementById('lobbyView').classList.add('hidden');
+            document.getElementById('gameView').classList.remove('hidden');
+            document.getElementById('roomCodeBadge').textContent = `SALA: ${codigo}`;
+            renderMesa();
+          } else if (msg.tipo === 'ESTADO') {
+            Object.assign(estado, msg.estado);
+            renderMesa();
+          }
+        });
+      });
+    }
+
+    function atualizarEReplicar() {
+      renderMesa();
+      if (isHost && conexoes.length > 0) {
+        conexoes.forEach(c => {
+          if (c.open) c.send({ tipo: 'ESTADO', estado });
+        });
+      }
+    }
+
+    // Inicializa lobby
+    renderTickets('todos');
+  </script>
+</body>
+</html>
