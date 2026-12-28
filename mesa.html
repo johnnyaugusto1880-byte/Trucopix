@@ -109,7 +109,7 @@
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
         <a href="modos.html">← Modos</a>
         <span class="pill" id="roomPill">Sala: -</span>
-        <span class="pill" id="netPill">Rede: Local (abas)</span>
+        <span class="pill" id="netPill">Rede: Conectando...</span>
       </div>
       <div class="btns">
         <button class="sec" id="btnSound">Som: ON</button>
@@ -167,7 +167,12 @@
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const SUPABASE_URL = "COLE_SUA_URL_AQUI";
+    const SUPABASE_ANON_KEY = "COLE_SUA_ANON_KEY_AQUI";
+
     const RANKS = ["4","5","6","7","Q","J","K","A","2","3"];
     const SUITS = [
       { sym: "♦", power: 1, red: true },
@@ -201,7 +206,7 @@
     })();
 
     const maxSeats = mode === "duplas" ? 4 : 2;
-    const channel = ("BroadcastChannel" in window) ? new BroadcastChannel(`naipe_room_${room}`) : null;
+    const localChannel = ("BroadcastChannel" in window) ? new BroadcastChannel(`naipe_room_${room}`) : null;
 
     let soundOn = true;
     let ptsA = 0, ptsB = 0;
@@ -211,6 +216,7 @@
     let table = [];
     let seats = [{ id: clientId, nick, team: "A" }];
     let pendingCall = null;
+    let supaChannel = null;
 
     const $ = (id) => document.getElementById(id);
 
@@ -248,17 +254,6 @@
         [deck[i], deck[j]] = [deck[j], deck[i]];
       }
       return deck;
-    }
-
-    function dealHand() {
-      const deck = makeDeck();
-      vira = deck.pop();
-      hand = deck.splice(0, 3);
-      table = [];
-      stakeIdx = 0;
-      render();
-      broadcast({ type: "deal", vira, from: nick });
-      $("statusLog").textContent = `${nick} puxou nova mão (vira ${vira.rank}${vira.suit.sym}).`;
     }
 
     function cardEl(card, onClick) {
@@ -320,11 +315,74 @@
       });
     }
 
+    function sendRemoteEvent(payload) {
+      const msg = { ...payload, senderId: clientId };
+      if (localChannel) localChannel.postMessage(msg);
+      if (supaChannel) {
+        supaChannel.send({ type: "broadcast", event: "game", payload: msg });
+      }
+    }
+
+    function handleRemoteEvent(data) {
+      if (!data || data.senderId === clientId) return;
+      if (data.type === "join") {
+        if (!seats.some((s) => s.id === data.id) && seats.length < maxSeats) {
+          seats.push({ id: data.id, nick: data.nick });
+          sendRemoteEvent({ type: "roster", seats });
+          renderSeats();
+        }
+      } else if (data.type === "roster") {
+        seats = (data.seats || []).slice(0, maxSeats);
+        if (!seats.some((s) => s.id === clientId) && seats.length < maxSeats) {
+          seats.push({ id: clientId, nick });
+        }
+        renderSeats();
+      } else if (data.type === "deal") {
+        vira = data.vira;
+        table = [];
+        stakeIdx = 0;
+        render();
+        $("statusLog").textContent = `${data.from} iniciou nova mão.`;
+      } else if (data.type === "play") {
+        table.push({ nick: data.nick, card: data.card });
+        render();
+        $("statusLog").textContent = `${data.nick} jogou ${data.card.rank}${data.card.suit.sym}.`;
+      } else if (data.type === "call") {
+        pendingCall = data;
+        playVoice(data.name);
+        $("callTitle").textContent = `${data.name.toUpperCase()}!`;
+        $("callSub").textContent = `${data.from} pediu aumento (${LADDER[data.targetIdx].pts} pts).`;
+        $("btnRaise").style.display = data.targetIdx < LADDER.length - 1 ? "inline-block" : "none";
+        $("callModal").classList.add("open");
+      } else if (data.type === "accept") {
+        stakeIdx = data.targetIdx;
+        render();
+        $("statusLog").textContent = `${data.from} aceitou! Mão vale ${LADDER[stakeIdx].pts} pts.`;
+      } else if (data.type === "fold") {
+        ptsA += LADDER[stakeIdx].pts;
+        render();
+        $("statusLog").textContent = `${data.from} correu! +${LADDER[stakeIdx].pts} para Nós.`;
+      } else if (data.type === "chat") {
+        $("chatFeed").textContent = `${data.from}: ${data.text}`;
+      }
+    }
+
+    function dealHand() {
+      const deck = makeDeck();
+      vira = deck.pop();
+      hand = deck.splice(0, 3);
+      table = [];
+      stakeIdx = 0;
+      render();
+      sendRemoteEvent({ type: "deal", vira, from: nick });
+      $("statusLog").textContent = `${nick} puxou nova mão (vira ${vira.rank}${vira.suit.sym}).`;
+    }
+
     function playCard(idx) {
       const [card] = hand.splice(idx, 1);
       table.push({ nick, card });
       render();
-      broadcast({ type: "play", nick, card });
+      sendRemoteEvent({ type: "play", nick, card });
       $("statusLog").textContent = `${nick} desceu ${card.rank}${card.suit.sym}.`;
     }
 
@@ -333,57 +391,42 @@
       if (!LADDER[nextIdx]) return;
       const name = LADDER[nextIdx].name;
       playVoice(name);
-      broadcast({ type: "call", from: nick, targetIdx: nextIdx, name });
+      sendRemoteEvent({ type: "call", from: nick, targetIdx: nextIdx, name });
       $("statusLog").textContent = `${nick} pediu ${name}!`;
     }
 
-    function broadcast(payload) {
-      if (channel) channel.postMessage(payload);
-      // Gancho futuro: enviar payload para WebSocket / Supabase Realtime da sala
-    }
+    function initRealtime() {
+      if (localChannel) {
+        localChannel.onmessage = ({ data }) => handleRemoteEvent(data);
+      }
 
-    if (channel) {
-      channel.postMessage({ type: "join", id: clientId, nick });
-      channel.onmessage = ({ data }) => {
-        if (!data) return;
-        if (data.type === "join") {
-          if (!seats.some((s) => s.id === data.id) && seats.length < maxSeats) {
-            seats.push({ id: data.id, nick: data.nick });
-            channel.postMessage({ type: "roster", seats });
-            renderSeats();
+      const configured =
+        SUPABASE_URL &&
+        SUPABASE_ANON_KEY &&
+        !SUPABASE_URL.includes("COLE_SUA_URL_AQUI") &&
+        !SUPABASE_ANON_KEY.includes("COLE_SUA_ANON_KEY_AQUI");
+
+      if (!configured) {
+        $("netPill").textContent = "Rede: Local (sem chave Supabase)";
+        sendRemoteEvent({ type: "join", id: clientId, nick });
+        return;
+      }
+
+      const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+      supaChannel = supabase.channel(`naipe-${room}`, {
+        config: { broadcast: { self: false } }
+      });
+
+      supaChannel
+        .on("broadcast", { event: "game" }, ({ payload }) => handleRemoteEvent(payload))
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            $("netPill").textContent = "Rede: Online (Supabase)";
+            sendRemoteEvent({ type: "join", id: clientId, nick });
+          } else {
+            $("netPill").textContent = `Rede: ${status}`;
           }
-        } else if (data.type === "roster") {
-          seats = data.seats.slice(0, maxSeats);
-          renderSeats();
-        } else if (data.type === "deal") {
-          vira = data.vira;
-          table = [];
-          stakeIdx = 0;
-          render();
-          $("statusLog").textContent = `${data.from} iniciou nova mão.`;
-        } else if (data.type === "play") {
-          table.push({ nick: data.nick, card: data.card });
-          render();
-          $("statusLog").textContent = `${data.nick} jogou ${data.card.rank}${data.card.suit.sym}.`;
-        } else if (data.type === "call") {
-          pendingCall = data;
-          playVoice(data.name);
-          $("callTitle").textContent = `${data.name.toUpperCase()}!`;
-          $("callSub").textContent = `${data.from} pediu aumento (${LADDER[data.targetIdx].pts} pts).`;
-          $("btnRaise").style.display = data.targetIdx < LADDER.length - 1 ? "inline-block" : "none";
-          $("callModal").classList.add("open");
-        } else if (data.type === "accept") {
-          stakeIdx = data.targetIdx;
-          render();
-          $("statusLog").textContent = `${data.from} aceitou! Mão vale ${LADDER[stakeIdx].pts} pts.`;
-        } else if (data.type === "fold") {
-          ptsA += LADDER[stakeIdx].pts;
-          render();
-          $("statusLog").textContent = `${data.from} correu! +${LADDER[stakeIdx].pts} para Nós.`;
-        } else if (data.type === "chat") {
-          $("chatFeed").textContent = `${data.from}: ${data.text}`;
-        }
-      };
+        });
     }
 
     $("btnDeal").onclick = dealHand;
@@ -394,7 +437,7 @@
       if (!pendingCall) return;
       stakeIdx = pendingCall.targetIdx;
       $("callModal").classList.remove("open");
-      broadcast({ type: "accept", from: nick, targetIdx: stakeIdx });
+      sendRemoteEvent({ type: "accept", from: nick, targetIdx: stakeIdx });
       render();
       $("statusLog").textContent = `Você aceitou (${LADDER[stakeIdx].name}).`;
       pendingCall = null;
@@ -406,13 +449,13 @@
       $("callModal").classList.remove("open");
       pendingCall = null;
       playVoice(LADDER[nextIdx].name);
-      broadcast({ type: "call", from: nick, targetIdx: nextIdx, name: LADDER[nextIdx].name });
+      sendRemoteEvent({ type: "call", from: nick, targetIdx: nextIdx, name: LADDER[nextIdx].name });
     };
 
     $("btnFold").onclick = () => {
       if (!pendingCall) return;
       $("callModal").classList.remove("open");
-      broadcast({ type: "fold", from: nick });
+      sendRemoteEvent({ type: "fold", from: nick });
       ptsB += LADDER[stakeIdx].pts;
       render();
       $("statusLog").textContent = `Você correu (${LADDER[stakeIdx].pts} pts para Eles).`;
@@ -423,10 +466,11 @@
       btn.onclick = () => {
         const text = btn.dataset.quick;
         $("chatFeed").textContent = `${nick}: ${text}`;
-        broadcast({ type: "chat", from: nick, text });
+        sendRemoteEvent({ type: "chat", from: nick, text });
       };
     });
 
+    initRealtime();
     dealHand();
   </script>
 </body>
